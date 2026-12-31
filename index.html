@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>3 акта до полуночи — Рамина</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      background: #050309;
+      overflow: hidden;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: #fff2f8;
+    }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      touch-action: none;
+    }
+    .hud-top {
+      position: fixed;
+      top: 14px;
+      left: 14px;
+      right: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      pointer-events: none;
+      z-index: 3;
+    }
+    .pill {
+      pointer-events: auto;
+      background: rgba(18, 9, 26, 0.65);
+      border: 1px solid rgba(255, 165, 215, 0.28);
+      backdrop-filter: blur(8px);
+      color: #ffe8f3;
+      border-radius: 999px;
+      padding: 7px 13px;
+      font-size: 12px;
+      letter-spacing: 0.04em;
+      cursor: pointer;
+    }
+    .caption {
+      position: fixed;
+      left: 50%;
+      bottom: 78px;
+      transform: translateX(-50%);
+      width: 92%;
+      text-align: center;
+      font-size: clamp(15px, 4.2vw, 21px);
+      letter-spacing: 0.05em;
+      text-shadow: 0 0 16px rgba(255, 115, 185, 0.85);
+      pointer-events: none;
+      z-index: 3;
+      min-height: 2.6em;
+      line-height: 1.35;
+    }
+    .timeline {
+      position: fixed;
+      left: 14px;
+      right: 14px;
+      bottom: 20px;
+      z-index: 3;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    .seg {
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.16);
+      overflow: hidden;
+      cursor: pointer;
+    }
+    .seg > i {
+      display: block;
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #ff66b8, #fff0f7);
+    }
+    .subhint {
+      position: fixed;
+      left: 50%;
+      bottom: 38px;
+      transform: translateX(-50%);
+      font-size: 12px;
+      color: rgba(255, 215, 236, 0.68);
+      pointer-events: none;
+      z-index: 3;
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+
+  <div class="hud-top">
+    <button class="pill" id="actLabel">Акт 1 · Созвездия</button>
+    <div style="display:flex;gap:8px;">
+      <button class="pill" id="paletteBtn">Палитра: Розовая</button>
+      <button class="pill" id="soundBtn">♪ Выкл</button>
+    </div>
+  </div>
+
+  <div class="caption" id="caption"></div>
+  <div class="subhint" id="subhint">тап — звезда · удержание — метеор · свайп — палитра</div>
+
+  <div class="timeline">
+    <div class="seg" data-jump="0"><i id="p0"></i></div>
+    <div class="seg" data-jump="12"><i id="p1"></i></div>
+    <div class="seg" data-jump="28"><i id="p2"></i></div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("c");
+    const ctx = canvas.getContext("2d");
+    const captionEl = document.getElementById("caption");
+    const subhintEl = document.getElementById("subhint");
+    const actLabelEl = document.getElementById("actLabel");
+    const paletteBtn = document.getElementById("paletteBtn");
+    const soundBtn = document.getElementById("soundBtn");
+    const bars = [document.getElementById("p0"), document.getElementById("p1"), document.getElementById("p2")];
+
+    const TOTAL = 44;
+    const WORD = "рамина";
+    const PALETTES = [
+      { name: "Розовая", bg: "#050309", main: "#ff78c4", soft: "#ffd9ec", glow: "rgba(255,115,185,0.85)" },
+      { name: "Кремовая", bg: "#070507", main: "#ffe7f0", soft: "#ffffff", glow: "rgba(255,235,245,0.85)" },
+      { name: "Ночная", bg: "#04030d", main: "#b88cff", soft: "#ff9de0", glow: "rgba(175,120,255,0.85)" }
+    ];
+
+    let palIdx = 0;
+    let w = 0, h = 0, dpr = 1;
+    let startTime = performance.now();
+    let audioCtx = null;
+    let soundOn = false;
+
+    let stars = [];
+    let meteors = [];
+    let bursts = [];
+    let dust = [];
+    let nameTargets = [];
+    let pointerDown = false;
+    let ptrX = 0, ptrY = 0, downX = 0, downY = 0, downAt = 0;
+    let lastMeteor = 0;
+
+    function playChime(freq = 587.33, dur = 0.22) {
+      if (!soundOn) return;
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.001, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.05, audioCtx.currentTime + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + dur);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + dur + 0.02);
+    }
+
+    function buildNameTargets() {
+      nameTargets = [];
+      const off = document.createElement("canvas");
+      const octx = off.getContext("2d");
+      off.width = w;
+      off.height = h;
+      const fontSize = Math.max(44, Math.min(w * 0.18, 124));
+      octx.fillStyle = "#fff";
+      octx.font = `700 ${fontSize}px system-ui, -apple-system, sans-serif`;
+      octx.textAlign = "center";
+      octx.textBaseline = "middle";
+      octx.fillText(WORD, w / 2, h * 0.44);
+
+      const step = Math.max(4, Math.round(Math.min(w, h) / 105));
+      const data = octx.getImageData(0, 0, w, h).data;
+      for (let y = 0; y < h; y += step) {
+        for (let x = 0; x < w; x += step) {
+          if (data[(y * w + x) * 4 + 3] > 140) nameTargets.push({ x, y, heart: false });
+        }
+      }
+      const scale = Math.min(w * 0.02, h * 0.016, 13);
+      for (let i = 0; i < 120; i++) {
+        const t = (Math.PI * 2 * i) / 120;
+        const hx = 16 * Math.pow(Math.sin(t), 3);
+        const hy = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+        nameTargets.push({ x: w / 2 + hx * scale * 1.18, y: h * 0.44 + hy * scale, heart: true });
+      }
+    }
+
+    function resize() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      w = window.innerWidth;
+      h = window.innerHeight;
+      canvas.width = Math.floor(w * dpr);
+      canvas.height = Math.floor(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      buildNameTargets();
+      if (!dust.length) {
+        const count = Math.max(nameTargets.length, 320);
+        for (let i = 0; i
